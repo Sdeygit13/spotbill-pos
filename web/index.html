@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpotBill POS — Live PC Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Auth & Pairing Gate -->
+  <div id="gateScreen" class="gate-wrap">
+    <div class="gate-card">
+      <div class="brand-mark">
+        <span class="logo-dot"></span>
+        <h1>SpotBill POS</h1>
+      </div>
+      <p class="muted">Live Cloud-Synced PC Billing Console</p>
+
+      <!-- Step 0: Firebase Config -->
+      <div id="firebaseSetupBox" class="sub-box hidden">
+        <h3>Firebase Project Keys</h3>
+        <p class="small muted">Paste from Firebase Console → Project Settings → Web App.</p>
+        <input id="fbProjectId" placeholder="Project ID" />
+        <input id="fbApiKey" placeholder="API Key" />
+        <input id="fbAuthDomain" placeholder="Auth Domain (e.g. myproj.firebaseapp.com)" />
+        <input id="fbAppId" placeholder="App ID" />
+        <button id="btnSaveFbWeb" class="btn primary full">Save Firebase Config</button>
+      </div>
+
+      <!-- Step 1: Login -->
+      <div id="loginBox">
+        <label class="field-label">Shop Email</label>
+        <input id="loginEmail" type="email" placeholder="shop@example.com" />
+        <label class="field-label">Password</label>
+        <input id="loginPassword" type="password" placeholder="Minimum 6 characters" />
+        <div id="authError" class="error-text"></div>
+        <button id="btnWebSignIn" class="btn primary full">Sign In</button>
+        <button id="btnToggleFbSetup" class="btn ghost full">Configure Firebase Keys</button>
+      </div>
+
+      <!-- Step 2: 6-Digit Pairing Code -->
+      <div id="pairBox" class="hidden">
+        <div class="pill success-pill" id="signedInEmailPill">Signed in</div>
+        <label class="field-label" style="margin-top:14px;">Enter 6-Digit Pairing Code from Phone</label>
+        <input id="pairCodeInput" class="code-input" maxlength="6" placeholder="000000" inputmode="numeric" />
+        <div class="net-note small muted" id="browserWifiNote">
+          Note: Standard browsers cannot read Wi-Fi SSID directly for privacy. We verify your pairing code, active phone session, and public network IP instead.
+        </div>
+        <div id="pairError" class="error-text"></div>
+        <button id="btnPairNow" class="btn primary full">Pair &amp; Open Live Console</button>
+        <button id="btnWebSignOutFromGate" class="btn ghost full">Sign Out</button>
+      </div>
+      <div class="footer-credit">Built by Suvam Dey</div>
+    </div>
+  </div>
+
+  <!-- Main Live Dashboard -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="logo-dot"></span>
+        <div>
+          <strong id="headerShopName">SpotBill Retail Store</strong>
+          <div class="small" id="headerNetworkInfo">Checking session...</div>
+        </div>
+      </div>
+      <div class="topbar-center">
+        <button class="tab-btn active" data-tab="liveBillTab">Live Bill</button>
+        <button class="tab-btn" data-tab="catalogTab">Product Catalog</button>
+        <button class="tab-btn" data-tab="historyTab">Sales History</button>
+        <button class="tab-btn" data-tab="settingsTab">Shop Settings</button>
+      </div>
+      <div class="topbar-right">
+        <span id="liveBadge" class="pill live-pill">● Live</span>
+        <button id="btnUnpair" class="btn outline sm">Disconnect</button>
+      </div>
+    </header>
+
+    <!-- Tab 1: Live Bill -->
+    <main id="liveBillTab" class="tab-pane active">
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head">
+            <h2>Live Cart</h2>
+            <div class="row gap">
+              <span id="lastScanToast" class="small muted">Waiting for phone scan...</span>
+              <button id="btnClearCartWeb" class="btn danger-outline sm">Clear</button>
+            </div>
+          </div>
+
+          <div class="row gap" style="margin-bottom:12px;">
+            <input id="quickProductSearch" placeholder="Search catalog to add manually (name or barcode)..." style="flex:1;" />
+          </div>
+          <div id="quickSearchResults" class="search-dropdown hidden"></div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th class="num">Rate (₹)</th>
+                  <th class="num">GST %</th>
+                  <th class="center">Qty</th>
+                  <th class="num">Line Total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="cartTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <aside class="card checkout-panel">
+          <h2>Bill Summary &amp; Checkout</h2>
+          <div class="summary-line"><span>Subtotal</span><strong id="sumSubtotal">₹0.00</strong></div>
+          <div class="summary-line">
+            <span>Discount</span>
+            <div class="row gap-xs">
+              <select id="discountTypeSelect" style="width:74px;">
+                <option value="FLAT">₹</option>
+                <option value="PERCENT">%</option>
+              </select>
+              <input id="discountValueInput" type="number" min="0" step="0.01" value="0" style="width:88px;" />
+            </div>
+          </div>
+          <div class="summary-line"><span>Discount Amt</span><strong id="sumDiscount">-₹0.00</strong></div>
+          <div class="summary-line" id="sumGstRow"><span>GST</span><strong id="sumGst">₹0.00</strong></div>
+          <div class="summary-line" id="sumRoundRow"><span>Round-Off</span><strong id="sumRound">₹0.00</strong></div>
+          <div class="summary-total"><span>Grand Total</span><strong id="sumGrand">₹0.00</strong></div>
+
+          <label class="field-label">Customer Name (Optional)</label>
+          <input id="webCustName" placeholder="Walk-in Customer" />
+          <label class="field-label">Customer Phone (Optional)</label>
+          <input id="webCustPhone" placeholder="Phone number" />
+
+          <label class="field-label">Payment Mode</label>
+          <select id="webPayMode">
+            <option value="CASH">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="CARD">Card</option>
+            <option value="SPLIT">Split</option>
+          </select>
+
+          <div id="webCashBox">
+            <label class="field-label">Cash Received (₹)</label>
+            <input id="webCashReceived" type="number" min="0" step="0.01" />
+            <div class="summary-line"><span>Change Due</span><strong id="webChangeDue" class="success-text">₹0.00</strong></div>
+          </div>
+
+          <div id="webSplitBox" class="hidden row gap-xs">
+            <input id="webSplitCash" type="number" placeholder="Cash ₹" />
+            <input id="webSplitUpi" type="number" placeholder="UPI ₹" />
+            <input id="webSplitCard" type="number" placeholder="Card ₹" />
+          </div>
+
+          <button id="btnCompletePrint" class="btn primary full lg" style="margin-top:14px;">Complete &amp; Print Bill</button>
+        </aside>
+      </div>
+    </main>
+
+    <!-- Tab 2: Product Catalog -->
+    <main id="catalogTab" class="tab-pane">
+      <section class="card">
+        <div class="card-head">
+          <h2>Product Catalog</h2>
+          <div class="row gap">
+            <input id="catalogSearch" placeholder="Search name or barcode..." />
+            <button id="btnNewProductWeb" class="btn primary sm">+ Add Product</button>
+            <button id="btnExportCatalogWeb" class="btn outline sm">Export CSV</button>
+            <label class="btn outline sm file-btn">Import CSV<input id="importCatalogInput" type="file" accept=".csv,text/csv" hidden /></label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Barcode</th>
+                <th>Name</th>
+                <th class="num">Price (₹)</th>
+                <th class="num">MRP (₹)</th>
+                <th class="num">GST %</th>
+                <th class="num">Stock</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="catalogTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tab 3: Sales History -->
+    <main id="historyTab" class="tab-pane">
+      <div class="stats-grid">
+        <div class="stat-card"><span>Sales Total</span><strong id="wStatSales">₹0.00</strong></div>
+        <div class="stat-card"><span>Bills Count</span><strong id="wStatCount">0</strong></div>
+        <div class="stat-card"><span>Average Bill</span><strong id="wStatAvg">₹0.00</strong></div>
+        <div class="stat-card"><span>Cash / UPI / Card</span><strong id="wStatSplit" style="font-size:15px;">₹0 / ₹0 / ₹0</strong></div>
+      </div>
+      <section class="card" style="margin-top:14px;">
+        <div class="card-head">
+          <h2>Recent Bills</h2>
+          <div class="row gap">
+            <select id="historyDateFilter">
+              <option value="TODAY">Today</option>
+              <option value="7D">Last 7 Days</option>
+              <option value="30D">Last 30 Days</option>
+              <option value="ALL">All Bills</option>
+            </select>
+            <input id="historySearch" placeholder="Search invoice # or customer..." />
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Date / Time</th>
+                <th>Customer</th>
+                <th>Mode</th>
+                <th>Source</th>
+                <th class="num">Total (₹)</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tab 4: Shop Settings -->
+    <main id="settingsTab" class="tab-pane">
+      <section class="card" style="max-width:620px;">
+        <h2>Shop Profile &amp; Tax Settings</h2>
+        <label class="field-label">Shop Name</label><input id="setShopName" />
+        <label class="field-label">Address</label><input id="setAddress" />
+        <label class="field-label">Phone</label><input id="setPhone" />
+        <label class="field-label">GSTIN</label><input id="setGstin" />
+        <label class="field-label">Receipt Footer</label><input id="setFooter" />
+        <label class="field-label">Low Stock Threshold</label><input id="setThreshold" type="number" />
+        <div class="toggle-row"><input id="setGstEnabled" type="checkbox" /><label for="setGstEnabled">Enable GST Calculation</label></div>
+        <div class="toggle-row"><input id="setCgstSplit" type="checkbox" /><label for="setCgstSplit">Split GST as CGST / SGST</label></div>
+        <div class="toggle-row"><input id="setRoundOff" type="checkbox" /><label for="setRoundOff">Round-Off Total to Nearest ₹1</label></div>
+        <button id="btnSaveSettingsWeb" class="btn primary" style="margin-top:14px;">Save Settings to Cloud</button>
+      </section>
+    </main>
+  </div>
+
+  <!-- Product Edit Modal -->
+  <div id="productModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="productModalTitle">Add Product</h3>
+      <label class="field-label">Barcode *</label><input id="mBarcode" />
+      <label class="field-label">Product Name *</label><input id="mName" />
+      <div class="row gap-xs">
+        <div style="flex:1;"><label class="field-label">Selling Price *</label><input id="mPrice" type="number" step="0.01" /></div>
+        <div style="flex:1;"><label class="field-label">MRP</label><input id="mMrp" type="number" step="0.01" /></div>
+      </div>
+      <div class="row gap-xs">
+        <div style="flex:1;"><label class="field-label">GST %</label><input id="mGst" type="number" step="0.01" value="0" /></div>
+        <div style="flex:1;"><label class="field-label">Unit</label><input id="mUnit" value="pcs" /></div>
+        <div style="flex:1;"><label class="field-label">Stock Qty</label><input id="mStock" type="number" step="0.01" value="0" /></div>
+      </div>
+      <div class="toggle-row"><input id="mTrack" type="checkbox" checked /><label for="mTrack">Track Stock</label></div>
+      <div class="row gap" style="margin-top:14px; justify-content:flex-end;">
+        <button id="btnCancelProductModal" class="btn ghost">Cancel</button>
+        <button id="btnSaveProductModal" class="btn primary">Save Product</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Print-Ready Thermal Receipt -->
+  <div id="printReceiptArea" class="print-only"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
